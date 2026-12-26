@@ -54,7 +54,7 @@
     <div id="bottom"><div class="label">CASCO / ARMADURA</div><div class="bar"><div id="health"></div></div></div>
     <div id="weaponPanel"><div id="weaponName">CAÑÓN LIGERO</div><div id="ammo">∞</div><div id="weaponSlots"><div class="slot active">1</div><div class="slot">2</div><div class="slot">3</div></div></div>
     <div id="toast">ARMAS CAMBIADAS</div>
-    <div id="controls">WASD / FLECHAS · DISPARAR: ESPACIO · ARMAS: 1-3 · R: REINICIAR</div>
+    <div id="controls">MOVER: WASD · APUNTAR: IJKL / FLECHAS · DISPARAR: ESPACIO · ARMAS: 1-3 · R: REINICIAR</div>
   </div>
   <div id="mobile"><div id="stick"><div id="knob"></div></div><div id="fireBtn">FUEGO</div></div>
   <div id="menu"><div class="panel"><h1>STEEL<br><span>RUSH</span></h1><p>COMBATE VEHICULAR // ARENA 07</p><button id="start">INICIAR CAZA</button></div></div>
@@ -77,7 +77,8 @@ reset();
 function angleDiff(a,b){let d=(b-a+Math.PI*3)%(Math.PI*2)-Math.PI;return d}
 function shoot(owner,type,weaponIndex=weapon){const w=weapons[weaponIndex],count=type==='shotgun'?5:1;if(owner===player){if(ammo[weaponIndex]<=0)return;if(ammo[weaponIndex]!==Infinity)ammo[weaponIndex]--;document.getElementById('ammo').textContent=ammo[weaponIndex]===Infinity?'∞':ammo[weaponIndex]}for(let i=0;i<count;i++){const sp=w.spread*(Math.random()-0.5)*2;const a=owner.a+sp;bullets.push({x:owner.x+Math.cos(owner.a)*38,y:owner.y+Math.sin(owner.a)*38,vx:Math.cos(a)*w.speed,vy:Math.sin(a)*w.speed,life:type==='missile'?2:1.4,damage:w.damage*(type==='shotgun'?1:.9+Math.random()*.2),color:w.color,enemy:owner!==player,type,trail:[]})}shake=type==='missile'?7:3}
 addEventListener('mousedown',e=>{if(playing&&e.target===canvas)keys.mouse=true});addEventListener('mouseup',()=>keys.mouse=false);
-let touchMove={x:0,y:0},touchFire=false;
+let touchMove={x:0,y:0},touchFire=false,mouseAimX=null,mouseAimY=null;
+addEventListener('mousemove',e=>{mouseAimX=e.clientX-W/2;mouseAimY=e.clientY-H/2});
 const stick=document.getElementById('stick'),knob=document.getElementById('knob');let stickId=null;
 function stickMove(e){const t=[...e.touches].find(x=>x.identifier===stickId);if(!t)return;const r=stick.getBoundingRect?stick.getBoundingRect():stick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let dx=t.clientX-cx,dy=t.clientY-cy,l=Math.hypot(dx,dy)||1;dx=Math.max(-38,Math.min(38,dx));dy=Math.max(-38,Math.min(38,dy));knob.style.transform=`translate(${dx}px,${dy}px)`;touchMove.x=dx/38;touchMove.y=dy/38}
 stick.addEventListener('touchstart',e=>{e.prevent.prevent;stickId=e.changedTouches[0].identifier},{passive:false});stick.addEventListener('touchmove',e=>{e.preventDefault();stickMove(e)},{passive:false});stick.addEventListener('touchend',()=>{stickId=null;touchMove={x:0,y:0};knob.style.transform='translate(0,0)'});
@@ -90,7 +91,17 @@ function update(dt){if(!playing)return;player.fire-=dt;player.inv-=dt;
   const l=Math.hypot(ax,ay)||1;ax/=l;ay/=l;if(Math.hypot(ax,ay)>1.01){ax=0;ay=0}
   player.vx+=(ax*500-player.vx)*dt*5;player.vy+=(ay*500-player.vy)*dt*5;
   player.x+=player.vx*dt;player.y+=player.vy*dt;
-  if(ax||ay)player.a=Math.atan2(ay,ax);else {const ma=angleDiff(player.a,Math.atan2(player.vy,player.vx));if(Math.abs(ma)<.1)player.a+=ma*.1}
+  const aimX=(keys.KeyL?1:0)-(keys.KeyJ?1:0)+(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0);
+  const aimY=(keys.KeyK?1:0)-(keys.KeyI?1:0)+(keys.ArrowDown?1:0)-(keys.ArrowUp?1:0);
+  if(aimX||aimY) {
+    player.a=Math.atan2(aimY,aimX);
+  } else if(mouseAimX!==null&&mouseAimY!==null&&Math.hypot(mouseAimX,mouseAimY)>8) {
+    player.a=Math.atan2(mouseAimY,mouseAimX);
+  } else if(touchMove.x||touchMove.y) {
+    player.a=Math.atan2(touchMove.y,touchMove.x);
+  } else if(ax||ay) {
+    player.a=Math.atan2(ay,ax);
+  }
   if(keys.mouse||touchFire||keys.Space){if(player.fire<=0){shoot(player,weapons[weapon].type);player.fire=weapons[weapon].cooldown}}
   for(const en of enemies){en.fire-=dt;en.flash-=dt;const dx=player.x-en.x,dy=player.y-en.y,d=Math.hypot(dx,dy)||1,ta=Math.atan2(dy,dx);en.a+=angleDiff(en.a,ta)*dt*2.5;
     if(d>300){en.vx+=(Math.cos(en.a)*230-en.vx)*dt*2;en.vy+=(Math.sin(en.a)*230-en.vy)*dt*2}else if(d<170){en.vx-=dx/d*120*dt;en.vy-=dy/d*120*dt}

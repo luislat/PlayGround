@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")"
 
-: "${CAPTURE_URL:?Set CAPTURE_URL}" 
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+: "${CAPTURE_URL:?Set CAPTURE_URL}"
 : "${CAPTURE_DIR:?Set CAPTURE_DIR}"
-mkdir -p "$CAPTURE_DIR"
-
 run_timed() {
   local label="$1"
   shift
@@ -13,6 +12,7 @@ run_timed() {
   /usr/bin/time -p "$@"
 }
 
+mkdir -p "$CAPTURE_DIR"
 export CAPTURE_URL CAPTURE_DIR
 run_timed "capture desktop and mobile" node <<'NODE'
 const fs = require('fs');
@@ -40,17 +40,26 @@ const { chromium } = requireLocal('playwright');
       try {
         response = await page.goto(process.env.CAPTURE_URL, { waitUntil: 'networkidle', timeout: 45000 });
       } catch (error) {
-        const transient = /net::|Navigation timeout|Timeout/i.test(error.message);
+        const transient = /net::|Navigation timeout|Timeout|ERR_/i.test(error.message);
         throw Object.assign(error, { exitCode: transient ? 75 : 1 });
       }
       if (!response || !response.ok()) {
         const status = response ? response.status() : 0;
-        throw Object.assign(new Error(`Navigation failed with HTTP ${status}`), { exitCode: [408, 429, 500, 502, 503, 504].includes(status) ? 75 : 1 });
+        throw Object.assign(new Error(`Navigation failed with HTTP ${status}`), {
+          exitCode: [408, 429, 500, 502, 503, 504].includes(status) ? 75 : 1
+        });
       }
 
       await page.locator('body').waitFor({ state: 'visible', timeout: 30000 });
       await page.waitForFunction(() => document.fonts.status === 'loaded', null, { timeout: 30000 });
       await page.waitForTimeout(1200);
+
+      const canvas = page.locator('canvas');
+      await canvas.waitFor({ state: 'visible', timeout: 30000 });
+      const canvasSize = await canvas.evaluate(el => ({ width: el.width, height: el.height }));
+      if (!canvasSize.width || !canvasSize.height) {
+        throw Object.assign(new Error('Rendering defect: canvas has invalid dimensions'), { exitCode: 1 });
+      }
 
       const start = page.locator('#start');
       if (await start.count() && await start.isVisible()) {
@@ -58,8 +67,13 @@ const { chromium } = requireLocal('playwright');
         await page.waitForTimeout(700);
       }
 
-      await page.screenshot({ path: path.join(process.env.CAPTURE_DIR, `final-${name}.png`), timeout: 30000 });
-      if (renderingErrors.length) throw new Error(`Rendering defect: ${renderingErrors.join('; ')}`);
+      await page.screenshot({
+        path: path.join(process.env.CAPTURE_DIR, `final-${name}.png`),
+        timeout: 30000
+      });
+      if (renderingErrors.length) {
+        throw Object.assign(new Error(`Rendering defect: ${renderingErrors.join('; ')}`), { exitCode: 1 });
+      }
       await page.close();
     }
   } catch (error) {
